@@ -94,10 +94,38 @@ final class ApiService: NSObject, EntryService {
     _ = try await send("DELETE", query: "id=\(id)", body: nil)
   }
 
+  // MARK: - Verlauf
+
+  /// Rohantwort der Ansicht „Verlauf“ (`GET <Basis>?action=verlauf&zeitraum=…`,
+  /// JSON nach Verlauf-Vertrag). Unausgepackt, damit die App sie unverändert
+  /// zwischenspeichern kann; der Server rechnet, die App zeichnet nur.
+  func verlaufRoh(zeitraum: String) async throws -> Data {
+    try await sendeRoh("GET", query: Self.verlaufQuery(zeitraum: zeitraum), body: nil)
+  }
+
+  /// Query des Verlauf-Abrufs, in derselben Form wie `action=heute`.
+  static func verlaufQuery(zeitraum: String) -> String {
+    let wert = zeitraum.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+    return "action=verlauf&zeitraum=\(wert)"
+  }
+
   // MARK: - Transport
 
   private func send(_ method: String, query: String?, body: [String: Any]?) async throws
     -> [String: Any]
+  {
+    let data = try await sendeRoh(method, query: query, body: body)
+    if data.isEmpty { return [:] }
+    guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+      throw ServiceError(message: "Unerwartete Antwort (kein JSON).")
+    }
+    return json
+  }
+
+  /// Schickt die Anfrage mit dem Schutz des gewählten Zugangs (mTLS, API-Key,
+  /// Cloudflare Service Token) und liefert den Antworttext eines 2xx.
+  private func sendeRoh(_ method: String, query: String?, body: [String: Any]?) async throws
+    -> Data
   {
     guard !baseURL.isEmpty else {
       throw ServiceError(
@@ -150,11 +178,7 @@ final class ApiService: NSObject, EntryService {
     guard (200..<300).contains(http.statusCode) else {
       throw ServiceError(message: "Fehler \(http.statusCode): \(Self.meldung(aus: data))")
     }
-    if data.isEmpty { return [:] }
-    guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-      throw ServiceError(message: "Unerwartete Antwort (kein JSON).")
-    }
-    return json
+    return data
   }
 
   /// Zieht `{"error": "..."}` heraus bzw. kürzt eine HTML-Fehlerseite.

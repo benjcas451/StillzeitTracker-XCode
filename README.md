@@ -17,7 +17,8 @@ Funktionsumfang, gleiches Design, gleiches Watch-Protokoll).
 |---|---|---|
 | `stillzeit` | iPhone-App (SwiftUI, iOS 16+) | `org.dwarftsch.stillzeit` |
 | `StillzeitWatch` | watchOS-App (SwiftUI, watchOS 10+), im App-Bundle eingebettet | `org.dwarftsch.stillzeit.watchkitapp` |
-| `stillzeitTests` / `stillzeitUITests` | Test-Templates | — |
+| `stillzeitTests` | Unit-Tests (Ansicht „Verlauf“: Einlesen, Maße, Speicher, Lader) | — |
+| `stillzeitUITests` | Bildschirmfotos (`ScreenshotTests`) und Start-Tests | — |
 
 Alle Targets sind bewusst **auf iOS/watchOS beschränkt**
 (`SUPPORTED_PLATFORMS`) — macOS/visionOS wieder zu aktivieren bricht
@@ -67,6 +68,11 @@ funktioniert zwischen gekoppelten Simulatoren).
 **Xcode Cloud** (App Store Connect): baut/archiviert für TestFlight/App
 Store. Im Workflow nur **iOS**-Actions konfigurieren.
 
+**GitHub Actions** (`.github/workflows/ci.yml`, bei jedem Pull Request und
+auf `main`): baut die App unsigniert und lässt danach die **Unit-Tests**
+(`stillzeitTests`) im iOS-Simulator laufen; ein Lauf, in dem kein Test
+ausgeführt wurde, gilt als Fehler.
+
 **GitHub Actions** (`.github/workflows/build-ipa.yml`, manuell): baut eine
 **unsignierte IPA** (inkl. eingebetteter Watch-App) und veröffentlicht sie
 als GitHub-Release (`v<version>-<run_number>`) — für Sideloading, **nicht**
@@ -113,6 +119,13 @@ stillzeit/                       iPhone-App
   LocalBackupService.swift       JSON-Backup (Format kompatibel zu Android/Flutter)
   PhoneWatchBridge.swift         WatchConnectivity-Endpunkt für die Uhr
   MhTheme.swift, MhBausteine.swift  Minze & Honig 2.0 (Rollen, Schrift, Bausteine)
+  MhVerlauf.swift                Ansicht „Verlauf“ (Guide-Baustein, ohne SwiftUI): Modell
+                                 des Verlauf-Vertrags, Leser, Maße, Speicher, Lader
+  MhDiagramm.swift               Ansicht „Verlauf“ (Guide-Baustein, Swift Charts): Balken,
+                                 Kurve, Ring, Legende, Hinweis beim Antippen, Tabelle
+  VerlaufModell.swift            woher die Antwort kommt: Server, Zwischenspeicher oder
+                                 mitgelieferte Beispielantwort (lokaler Modus)
+  Beispiele/stillzeit-*.json     erfundene Beispielantworten für den lokalen Modus
   HomeView.swift, SettingsView.swift, Dialoge.swift, HomeViewModel.swift
   Bildschirmfotos.swift          Testdaten nur für den Screenshot-UI-Test
   Fonts/                         Figtree (OFL, Lizenz in licenses/)
@@ -144,6 +157,45 @@ folgt dem, sodass eine HTML-Seite mit Status 200 ankommt. `ApiService` und
 als Token-Problem. Die Uhr behandelt den Fall wie „Server nicht erreichbar“
 und weicht auf das iPhone aus: die Anfrage wurde am Rand abgefangen, hat den
 Server also nachweislich nie erreicht.
+
+### Ansicht „Verlauf“ (Diagramme)
+
+Seit 2.4.0 wechselt unter dem Titel ein Schalter zwischen **Eintragen** und
+**Verlauf**. Der Verlauf zeigt für 7 Tage, 30 Tage (Standard), 6 Monate und 1 Jahr die
+Kennzahlen und Diagramme, die auch die Webseite zeigt: Mahlzeiten pro Tag
+(gestapelt), Stillzeit pro Tag, Flasche pro Tag und die Anteile.
+„Eintragen“ bleibt, wie es ist; beim Wechsel schließt sich die Tastatur.
+
+**Der Server rechnet, die App zeichnet nur.** Sie holt
+`GET <Basis>?action=verlauf&zeitraum=7t|30t|6m|1j` (Schutz wie bei allen
+anderen Aufrufen) und zeichnet, was im JSON steht – in der Reihenfolge des
+Servers, mit dessen Titeln, Namen, Einheiten und Farbrollen (`data-1` …
+`data-6`). Format: „Verlauf-Vertrag“, Version 1 (im Design-Guide,
+`docs/verlauf-vertrag.md`). In der App gibt es keine Bündelung, keine
+Durchschnitte und keine Zeitzonenlogik; nur die Prozentanteile im Ring, die
+Summe im Hinweis und die Achsenskala entstehen in der Oberfläche. Kommt
+später ein Diagramm dazu, ändert sich nur der Server. Eine unbekannte
+Diagrammart wird übersprungen; bei einer anderen Vertragsversion steht ein
+Hinweis, dass die App ein Update braucht. Was der Server schickt, erscheint
+unverändert – auch Brei und Wasser, unabhängig vom lokalen Schalter
+„Brei & Wasser“.
+
+| Betrieb | Was zu sehen ist |
+|---|---|
+| Server erreichbar | die frische Antwort; sie wird je Zugang (Modus + Basis-URL) und Zeitraum im Caches-Ordner abgelegt |
+| ohne Verbindung | die zuletzt geladene Antwort mit „Stand: … · ohne Verbindung“; wurde der Zeitraum nie geladen, ein Satz und „Erneut versuchen“ |
+| Server lehnt ab (400, 401 …) | die Fehlermeldung, kein alter Stand |
+| lokaler Modus (SQLite) | eine fest mitgelieferte, erfundene Beispielantwort, als „Beispieldaten“ gekennzeichnet – bewusst keine zweite Rechenlogik in der App |
+
+Geladen wird, sobald die Ansicht offen ist; beim Schließen verwirft sie ihren
+Stand, ein neuer Eintrag zählt beim nächsten Öffnen also mit. Einträge von
+der Uhr und eine zurückkehrende Verbindung laden die offene Ansicht neu.
+
+`MhVerlauf.swift` und `MhDiagramm.swift` sind Bausteine des Design-Guides
+(wie `MhTheme.swift`/`MhBausteine.swift`, eingebaut mit
+`tools/einbauen_verlauf_ios.sh`) und enthalten nichts Stillzeit-Spezifisches;
+app-eigen ist nur `VerlaufModell.swift`. Die Uhr-App hat keine
+Verlauf-Ansicht.
 
 ### Offline-Betrieb
 
@@ -237,6 +289,7 @@ Basis-URL konfiguriert der Nutzer in den Einstellungen. Alle Antworten JSON.
 | `GET <base>` | alle Einträge: `{"entries": [...]}` |
 | `GET <base>?action=heute` | Tagesstatistik (gesamt, links, rechts, beidseitig, flasche, total_ml, total_minuten + brei, wasser, total_g_brei, total_ml_wasser, brei_wasser_aktiv) |
 | `GET <base>?action=last` | letzter Eintrag |
+| `GET <base>?action=verlauf&zeitraum=7t\|30t\|6m\|1j` | fertig gerechnete Antwort für die Ansicht „Verlauf“ (Verlauf-Vertrag Version 1): Achse, Kennzahlen, Diagramme |
 | `POST <base>` | Eintrag anlegen |
 | `PATCH <base>?id=42` | Menge (Flasche/Brei/Wasser; Flaschenart nur Flasche) bzw. Dauer ändern |
 | `DELETE <base>?id=42` | Eintrag löschen |
@@ -327,7 +380,9 @@ Statistik, Hinweise, Felder). Die Uhr hat eine eigene kleine Datei
   nie Skalenwerte.
 - **Datenfarben wie im Web:** Stillen (Links/Rechts/Beidseitig) `data1`
   Minze, Flasche `data2` Honig, Brei/Wasser `data3` Flieder — immer als
-  10-pt-Punkt neben dem Namen, nie allein.
+  10-pt-Punkt neben dem Namen, nie allein. In der Ansicht „Verlauf“ nennt
+  der Server die Rolle je Reihe (`data-1` … `data-6`, `Mh.datenfarbe`); dafür
+  gibt es zusätzlich `data4` bis `data6`.
 - **Dunkel:** Grund `#1F2221`, Flächen `#262A28`, Linien `#343A36`; farbiger
   Text nur aus den 200/300er-Stufen. Hell/Dunkel folgt dem System.
 - **Schrift Figtree** (OFL, Lizenz in `licenses/Figtree-OFL.txt`), nur
@@ -347,7 +402,10 @@ jedem Push auf `claude/**` oder von Hand) startet `ScreenshotTests` im
 iOS-Simulator, hell/dunkel und mit normaler und sehr großer Schrift. Die App
 bekommt dazu `-MhBildschirmfotos 1` und `-data_source_mode demo` und spielt
 dann im lokalen Modus erfundene Testdaten ein (`Bildschirmfotos.swift`);
-ohne diese Argumente passiert nichts. Die PNGs liegen als Artefakt
+ohne diese Argumente passiert nichts. Für die Ansicht „Verlauf“ reicht der
+Test im Debug-Build zusätzlich erfundene Antworten herein (Leerzustand,
+anderes Format, Stand ohne Verbindung, Fehler). Vor den Fotos laufen im
+selben Workflow die Unit-Tests. Die PNGs liegen als Artefakt
 „bildschirmfotos“ am Lauf.
 
 ## Sicherheit / was nie ins Repo darf
