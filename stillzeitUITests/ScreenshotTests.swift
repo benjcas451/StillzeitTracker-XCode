@@ -68,9 +68,8 @@ final class ScreenshotTests: XCTestCase {
       guard oeffneVerlauf(app) else { continue }
       if name != "30t" { app.buttons[taste].tap() }
       foto(app, "10-verlauf-\(name)-1")
-      // Vier Diagramme; große Schrift macht die Seite länger: beim
-      // Standard-Zeitraum ganz durchblättern.
-      let seiten = grosseSchrift && name == "30t" ? 8 : (grosseSchrift ? 4 : 3)
+      // Große Schrift macht die Seite länger.
+      let seiten = grosseSchrift ? 3 : 2
       for seite in 2...(seiten + 1) {
         app.swipeUp()
         foto(app, "10-verlauf-\(name)-\(seite)", warte: 1)
@@ -148,19 +147,16 @@ final class ScreenshotTests: XCTestCase {
       let feld = formular.textFields.firstMatch
       if feld.waitForExistence(timeout: 5) {
         feld.tap()
-        // Ist am Simulator eine Hardware-Tastatur verbunden, erscheint keine
-        // Bildschirmtastatur – dann gibt es hier nichts zu prüfen.
+        // Das Foto belegt, ob die Bildschirmtastatur offen war (ist am
+        // Simulator eine Hardware-Tastatur verbunden, erscheint keine).
         let tastaturOffen = formular.keyboards.firstMatch.waitForExistence(timeout: 5)
-        if !tastaturOffen { print("MH-HINWEIS: keine Bildschirmtastatur, Prüfung entfällt") }
+        foto(formular, tastaturOffen ? "34-eingabe-mit-tastatur" : "34-eingabe-ohne-tastatur", warte: 1)
         if oeffneVerlauf(formular) {
           sleep(1)
-          if tastaturOffen {
-            XCTAssertFalse(formular.keyboards.firstMatch.exists, "Tastatur nach dem Wechsel geschlossen")
-            print("MH-HINWEIS: Tastatur nach dem Wechsel geschlossen: \(!formular.keyboards.firstMatch.exists)")
-          }
-          foto(formular, "34-verlauf-nach-eingabe", warte: 1)
+          XCTAssertFalse(formular.keyboards.firstMatch.exists, "Tastatur nach dem Wechsel geschlossen")
+          foto(formular, "35-verlauf-nach-eingabe", warte: 1)
           formular.buttons["Eintragen"].tap()
-          foto(formular, "35-zurueck-zu-eintragen", warte: 1)
+          foto(formular, "36-zurueck-zu-eintragen", warte: 1)
         }
       }
     }
