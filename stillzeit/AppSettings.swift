@@ -145,31 +145,40 @@ enum AppSettings {
     }
   }
 
-  /// Lokales Opt-in für Brei & Wasser (Default aus). Erst wenn es der
-  /// Nutzer hier aktiviert, zeigt die App die beiden Erfassungs-Buttons –
-  /// in den Server-Modi zusätzlich nur, wenn auch die Server-Option der
-  /// Familie aktiv ist.
+  /// Schalter „Brei & Wasser“ am Gerät (Default aus). Er gilt nur dort, wo
+  /// kein Server die Einstellung der Familie führt: im lokalen Modus und bei
+  /// einem Server, der sie nicht kennt.
   static var breiWasserAktiviert: Bool {
     get { defaults.bool(forKey: "brei_wasser_aktiviert") }
     set { defaults.set(newValue, forKey: "brei_wasser_aktiviert") }
   }
 
-  /// Effektive Sichtbarkeit für den aktuellen Zugang: lokales Opt-in UND
-  /// (im Server-Modus) der zuletzt gemeldete Stand der Server-Option –
-  /// pro Zugang (Modus + Basis-URL) gecacht, weil sie je Familie geschaltet
-  /// wird. Im Demo-Modus genügt das Opt-in.
+  /// Ob Brei & Wasser gezeigt werden. Im Server-Betrieb gilt die Einstellung
+  /// der Familie vom Server – derselbe Haken wie auf der Webseite, auf allen
+  /// Geräten gleich. Kennt der Server sie nicht (oder im lokalen Modus),
+  /// entscheidet der Schalter am Gerät.
   static func breiWasserAktivFuerAktuellenZugang() -> Bool {
-    guard breiWasserAktiviert else { return false }
-    switch mode {
-    case .demo: return true
-    default: return defaults.bool(forKey: breiWasserCacheKey())
-    }
+    breiWasserSichtbar(server: serverBreiWasser(), lokal: breiWasserAktiviert)
   }
 
-  /// Cache nach erfolgreichem `?action=heute` aktualisieren (nicht im Demo).
-  static func merkeBreiWasserAktiv(_ aktiv: Bool) {
+  /// Zuletzt vom Server gemeldeter Stand der Familien-Einstellung für den
+  /// aktuellen Zugang (Modus + Basis-URL). nil, solange der Server sie nie
+  /// gemeldet hat, und immer im lokalen Modus.
+  static func serverBreiWasser() -> Bool? {
+    guard mode != .demo else { return nil }
+    return defaults.object(forKey: breiWasserCacheKey()) as? Bool
+  }
+
+  /// Stand des Servers merken (nach `?action=heute` bzw.
+  /// `?action=einstellungen`); nil vergisst ihn wieder, wenn der Server die
+  /// Einstellung nicht (mehr) meldet. Im lokalen Modus ohne Wirkung.
+  static func merkeServerBreiWasser(_ aktiv: Bool?) {
     guard mode != .demo else { return }
-    defaults.set(aktiv, forKey: breiWasserCacheKey())
+    if let aktiv {
+      defaults.set(aktiv, forKey: breiWasserCacheKey())
+    } else {
+      defaults.removeObject(forKey: breiWasserCacheKey())
+    }
   }
 
   private static func breiWasserCacheKey() -> String {
@@ -180,7 +189,9 @@ enum AppSettings {
       case .cloudflare: cloudflareBaseUrl
       case .demo: ""
       }
-    return "brei_wasser_aktiv:\(mode.rawValue):\(baseUrl)"
+    // Bis 2.4.0 lag unter "brei_wasser_aktiv:…" ein Wert, der „aus“ und
+    // „nicht gemeldet“ nicht unterschied; deshalb ein neuer Name.
+    return "brei_wasser_server:\(mode.rawValue):\(baseUrl)"
   }
 
   /// Security-scoped Bookmark eines frei gewählten Zertifikats-Ordners

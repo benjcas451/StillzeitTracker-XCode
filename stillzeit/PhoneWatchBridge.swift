@@ -198,18 +198,15 @@ final class PhoneWatchBridge: NSObject, WCSessionDelegate, @unchecked Sendable {
     ]
   }
 
-  /// Sichtbarkeit für die Uhr: lokales Opt-in des iPhones UND (in den
-  /// Server-Modi) die Server-Option – frisch vom Server geholt und dabei
-  /// der iPhone-Cache aktualisiert; schlägt die Abfrage fehl, gilt der
-  /// letzte bekannte Wert.
+  /// Sichtbarkeit für die Uhr: derselbe Stand wie auf dem iPhone – die
+  /// Einstellung der Familie, frisch vom Server geholt und dabei gemerkt,
+  /// sonst der Schalter am Gerät. Schlägt die Abfrage fehl, gilt der letzte
+  /// bekannte Stand.
   private static func breiWasserAktiv(_ service: EntryService) async -> Bool {
-    guard AppSettings.breiWasserAktiviert else { return false }
-    if AppSettings.mode == .demo { return true }
-    guard let stats = try? await service.getToday() else {
-      return AppSettings.breiWasserAktivFuerAktuellenZugang()
+    if AppSettings.mode != .demo, let stats = try? await service.getToday() {
+      BreiWasserEinstellung.uebernimm(stats.breiWasserVomServer)
     }
-    AppSettings.merkeBreiWasserAktiv(stats.breiWasserAktiv)
-    return stats.breiWasserAktiv
+    return AppSettings.breiWasserAktivFuerAktuellenZugang()
   }
 
   private static func aenderungMelden() {

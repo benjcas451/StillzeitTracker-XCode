@@ -36,6 +36,24 @@ protocol EntryService: Sendable {
 
   /// Eintrag löschen.
   func deleteEntry(id: Int64) async throws
+
+  /// Einstellung „Brei & Wasser“ der Familie vom Server
+  /// (`GET ?action=einstellungen`): derselbe Wert wie der Haken auf der
+  /// Webseite. nil, wenn diese Quelle keine solche Einstellung kennt (lokale
+  /// Datenbank, älterer Server) – dann gilt der Schalter am Gerät.
+  func getBreiWasserAktiv() async throws -> Bool?
+
+  /// Setzt die Einstellung für die ganze Familie
+  /// (`POST ?action=einstellungen`) und liefert den neuen Stand.
+  func setBreiWasserAktiv(_ aktiv: Bool) async throws -> Bool
+}
+
+extension EntryService {
+  func getBreiWasserAktiv() async throws -> Bool? { nil }
+
+  func setBreiWasserAktiv(_ aktiv: Bool) async throws -> Bool {
+    throw ServiceError(message: "Diese Datenquelle kennt die Einstellung nicht.")
+  }
 }
 
 /// Erstellt die aktuell konfigurierte Datenquelle. Wird von der Oberfläche und

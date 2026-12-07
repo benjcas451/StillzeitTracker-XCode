@@ -19,16 +19,18 @@ final class ApiService: NSObject, EntryService {
   // lazy wäre bei parallelen Erst-Requests nicht threadsicher.
   nonisolated(unsafe) private var session: URLSession!
 
+  /// `konfiguration` ist nur für Tests gedacht (nachgestellter Server).
   init(
     baseURL: String, certSource: CertSource? = nil, apiKey: String? = nil,
-    cfToken: CloudflareServiceToken? = nil
+    cfToken: CloudflareServiceToken? = nil,
+    konfiguration: URLSessionConfiguration = .ephemeral
   ) {
     self.baseURL = baseURL
     self.certSource = certSource
     self.apiKey = apiKey
     self.cfToken = cfToken
     super.init()
-    let configuration = URLSessionConfiguration.ephemeral
+    let configuration = konfiguration
     configuration.timeoutIntervalForRequest = 20
     session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
   }
@@ -44,17 +46,35 @@ final class ApiService: NSObject, EntryService {
   func getToday() async throws -> TodayStats {
     let data = try await send("GET", query: "action=heute", body: nil)
     func v(_ key: String) -> Int { data[key] as? Int ?? 0 }
-    // Tolerant lesen: je nach PHP-Serialisierung true/false oder 0/1.
-    let aktiv = (data["brei_wasser_aktiv"] as? Bool)
-      ?? ((data["brei_wasser_aktiv"] as? Int).map { $0 != 0 })
-      ?? false
+    // nil heißt: der Server meldet die Einstellung nicht – das ist nicht „aus“.
+    let gemeldet = BreiWasserEinstellung.lesen(aus: data)
     return TodayStats(
       gesamt: v("gesamt"), links: v("links"), rechts: v("rechts"),
       beidseitig: v("beidseitig"), flasche: v("flasche"),
       totalMl: v("total_ml"), totalMinuten: v("total_minuten"),
       brei: v("brei"), wasser: v("wasser"),
       totalGBrei: v("total_g_brei"), totalMlWasser: v("total_ml_wasser"),
-      breiWasserAktiv: aktiv)
+      breiWasserAktiv: gemeldet == true, breiWasserVomServer: gemeldet)
+  }
+
+  // MARK: - Einstellungen der Familie
+
+  /// Query für Lesen und Schreiben der Einstellungen.
+  static let einstellungenQuery = "action=einstellungen"
+
+  func getBreiWasserAktiv() async throws -> Bool? {
+    let data = try await send("GET", query: Self.einstellungenQuery, body: nil)
+    return BreiWasserEinstellung.lesen(aus: data)
+  }
+
+  func setBreiWasserAktiv(_ aktiv: Bool) async throws -> Bool {
+    // Ein echter JSON-Wahrheitswert: "true", 1 oder "ja" weist der Server ab.
+    let data = try await send(
+      "POST", query: Self.einstellungenQuery, body: [BreiWasserEinstellung.feld: aktiv])
+    guard let neu = BreiWasserEinstellung.lesen(aus: data) else {
+      throw ServiceError(message: "Dieser Server kennt die Einstellung „Brei & Wasser“ nicht.")
+    }
+    return neu
   }
 
   @discardableResult

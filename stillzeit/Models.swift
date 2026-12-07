@@ -89,8 +89,12 @@ struct TodayStats: Codable {
   var totalGBrei = 0
   /// Wasser-Gesamtmenge heute in Millilitern (getrennt von `totalMl`).
   var totalMlWasser = 0
-  /// Server-Option „Brei & Wasser“ dieser Familie.
+  /// Ob Brei & Wasser gezeigt werden (Stand der Familie bzw. Schalter am Gerät).
   var breiWasserAktiv = false
+  /// Einstellung „Brei & Wasser“ der Familie, wie der Server sie gemeldet
+  /// hat; nil, wenn die Quelle keine solche Einstellung kennt (lokale
+  /// Datenbank, älterer Server).
+  var breiWasserVomServer: Bool? = nil
 }
 
 // MARK: - Zeitformate

@@ -177,8 +177,9 @@ Summe im Hinweis und die Achsenskala entstehen in der Oberfläche. Kommt
 später ein Diagramm dazu, ändert sich nur der Server. Eine unbekannte
 Diagrammart wird übersprungen; bei einer anderen Vertragsversion steht ein
 Hinweis, dass die App ein Update braucht. Was der Server schickt, erscheint
-unverändert – auch Brei und Wasser, unabhängig vom lokalen Schalter
-„Brei & Wasser“.
+unverändert. Brei und Wasser fehlen darin, wenn die Einstellung
+„Brei & Wasser“ der Familie aus ist – das entscheidet der Server, die App
+filtert nichts (siehe „Brei & Wasser“ unten).
 
 | Betrieb | Was zu sehen ist |
 |---|---|
@@ -289,6 +290,8 @@ Basis-URL konfiguriert der Nutzer in den Einstellungen. Alle Antworten JSON.
 | `GET <base>` | alle Einträge: `{"entries": [...]}` |
 | `GET <base>?action=heute` | Tagesstatistik (gesamt, links, rechts, beidseitig, flasche, total_ml, total_minuten + brei, wasser, total_g_brei, total_ml_wasser, brei_wasser_aktiv) |
 | `GET <base>?action=last` | letzter Eintrag |
+| `GET <base>?action=einstellungen` | Einstellung der Familie: `{"brei_wasser_aktiv": true\|false}` |
+| `POST <base>?action=einstellungen` | Einstellung ändern, Body `{"brei_wasser_aktiv": true}` bzw. `false` (echter Wahrheitswert); Antwort ist der neue Stand |
 | `GET <base>?action=verlauf&zeitraum=7t\|30t\|6m\|1j` | fertig gerechnete Antwort für die Ansicht „Verlauf“ (Verlauf-Vertrag Version 1): Achse, Kennzahlen, Diagramme |
 | `POST <base>` | Eintrag anlegen |
 | `PATCH <base>?id=42` | Menge (Flasche/Brei/Wasser; Flaschenart nur Flasche) bzw. Dauer ändern |
@@ -298,15 +301,43 @@ Eintrag: `id`, `create_time` (ISO 8601 mit Zeitzonen-Offset), `seite`
 (`Links`/`Rechts`/`Beidseitig`/`Flasche` sowie `Brei`/`Wasser`, wenn die
 pro Familie schaltbare Server-Option aktiv ist — `?action=heute` liefert
 `brei_wasser_aktiv` und die Zusatzfelder `brei`, `wasser`, `total_g_brei`,
-`total_ml_wasser`; `gesamt` zählt weiterhin nur Milchmahlzeiten — in der
-App zusätzlich lokales Opt-in unter Einstellungen → „Brei & Wasser“,
-Default aus), `menge`
+`total_ml_wasser`; `gesamt` zählt weiterhin nur Milchmahlzeiten), `menge`
 (Flasche/Wasser in ml, Brei in g), `einheit` (`ml`/`g`/null),
 `flaschen_art` (`Pre`/`Mutter`, nur Flasche), `dauer_minuten` (nur
 Still-Einträge). Fehler: `{"error": "..."}` mit passendem HTTP-Status.
 Die Query-Form (`?id=42`) ist Absicht — sie funktioniert auf allen Hosts
 inklusive der Legacy-Route ohne `/api/`. Die lokale Tabelle `entries`
 spiegelt exakt dieses Modell.
+
+### „Brei & Wasser“: ein Haken für die ganze Familie
+
+Seit 2.5.0 gilt **ein Haken für die ganze Familie**, gespeichert auf dem
+Server: derselbe wie auf der Webseite (Stillzeit → Einstellungen). Wer ihn in
+der App unter Einstellungen → „Brei & Wasser“ umstellt, ändert ihn für alle
+Geräte und die Webseite; umgekehrt übernimmt die App eine Änderung von dort.
+
+- **Lesen:** bei jedem Laden aus `?action=heute` (`brei_wasser_aktiv`) – also
+  auch beim Zurückkehren in den Vordergrund – und beim Öffnen der
+  Einstellungen aus `?action=einstellungen`. Der letzte Stand je Zugang
+  (Modus + Basis-URL) bleibt gemerkt, damit die Buttons auch ohne Verbindung
+  stimmen.
+- **Schreiben:** `POST ?action=einstellungen`. Das geht nur mit Verbindung
+  und wartet nie in der Offline-Schlange; scheitert es, bleibt der Schalter,
+  wie er war, und die App meldet den Grund.
+- **Ist der Haken aus,** liefert der Server Brei und Wasser nirgends aus
+  (Liste, Tageszahlen, Verlauf); die App filtert nichts selbst. Gelöscht wird
+  nichts – nach dem Einschalten sind die Einträge wieder da. Der
+  zwischengespeicherte Verlauf wird bei einer Änderung verworfen.
+- **Kein Server, der die Einstellung führt** (lokaler Modus, älterer Server
+  ohne `brei_wasser_aktiv`): Dann gilt der Schalter nur auf diesem Gerät. Im
+  Server-Betrieb warnen die Einstellungen dabei, dass der Server Brei- und
+  Wasser-Einträge ablehnen kann. Bis 2.4.0 mussten Server-Option **und**
+  Schalter am Gerät an sein.
+- **Uhr:** bekommt mit `getDashboard` denselben Stand wie das iPhone; im
+  Direktmodus liest sie ihn wie bisher selbst aus `?action=heute`.
+
+Die Entscheidung steckt in `breiWasserSichtbar(server:lokal:)`
+(`stillzeit/BreiWasser.swift`).
 
 ## Sicherung & Gerätewechsel
 
