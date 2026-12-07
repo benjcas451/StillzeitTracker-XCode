@@ -15,8 +15,9 @@ final class HomeViewModel: ObservableObject {
   /// Kurzmeldungen (Fehler bei Aktionen, Backup-Ergebnisse).
   @Published var meldung: String?
 
-  /// Server-Option „Brei & Wasser“ des aktiven Zugangs. Vor dem ersten
-  /// Netzwerk-Roundtrip aus dem Cache/Demo-Toggle geseedet.
+  /// Ob Brei & Wasser gezeigt werden: die Einstellung der Familie vom Server
+  /// bzw. der Schalter am Gerät. Vor der ersten Antwort aus dem zuletzt
+  /// gemerkten Stand vorbelegt.
   @Published var breiWasserAktiv = AppSettings.breiWasserAktivFuerAktuellenZugang()
 
   /// Grund der abgebrochenen Verbindung; nil heisst „online“.
@@ -74,10 +75,10 @@ final class HomeViewModel: ObservableObject {
         async let statsNeu = service.getToday()
         async let eintraegeNeu = service.getEntries()
         var (s, e) = try await (statsNeu, eintraegeNeu)
-        AppSettings.merkeBreiWasserAktiv(s.breiWasserAktiv)
-        // Sichtbar nur, wenn auch das lokale Opt-in aktiv ist – die
-        // Server-Option allein blendet nichts ein.
-        let sichtbar = s.breiWasserAktiv && AppSettings.breiWasserAktiviert
+        // Die Einstellung der Familie kommt vom Server und gilt überall
+        // gleich; meldet er sie nicht, entscheidet der Schalter am Gerät.
+        BreiWasserEinstellung.uebernimm(s.breiWasserVomServer)
+        let sichtbar = AppSettings.breiWasserAktivFuerAktuellenZugang()
         s.breiWasserAktiv = sichtbar
         stats = s
         eintraege = e

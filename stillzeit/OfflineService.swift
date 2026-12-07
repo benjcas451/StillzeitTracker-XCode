@@ -93,6 +93,20 @@ final class OfflineService: EntryService {
     }
   }
 
+  // MARK: - Einstellungen der Familie
+
+  // Liegen auf dem Server: lesen und schreiben gehen direkt dorthin und
+  // warten nie in der Schlange. Ohne Verbindung schlägt beides fehl, statt
+  // später etwas Überholtes zu senden.
+
+  func getBreiWasserAktiv() async throws -> Bool? {
+    try await innen.getBreiWasserAktiv()
+  }
+
+  func setBreiWasserAktiv(_ aktiv: Bool) async throws -> Bool {
+    try await innen.setBreiWasserAktiv(aktiv)
+  }
+
   // MARK: - Schreiben
 
   @discardableResult

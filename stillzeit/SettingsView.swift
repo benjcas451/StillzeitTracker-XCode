@@ -23,6 +23,12 @@ struct SettingsView: View {
   @State private var restoreBestaetigen = false
   @State private var exportDokument: BackupDokument?
   @State private var zeigeImport = false
+  /// Einstellung „Brei & Wasser“ der Familie, wie der Server sie zuletzt
+  /// gemeldet hat; nil ohne Server bzw. solange er sie nicht gemeldet hat.
+  @State private var serverBreiWasser = AppSettings.serverBreiWasser()
+  /// Schalter am Gerät – gilt nur, wo kein Server die Einstellung führt.
+  @State private var lokalBreiWasser = AppSettings.breiWasserAktiviert
+  @State private var breiWasserSpeichert = false
   private let certSource = CertSource()
 
   @FocusState private var urlFokus: Bool
@@ -183,32 +189,90 @@ struct SettingsView: View {
     }
   }
 
+  /// Im Server-Betrieb ist das die Einstellung der Familie: derselbe Haken
+  /// wie auf der Webseite, gespeichert auf dem Server. Nur wo kein Server sie
+  /// führt (lokaler Modus, älterer Server), gilt der Schalter allein auf
+  /// diesem Gerät.
   private var breiWasserSektion: some View {
     VStack(alignment: .leading, spacing: 0) {
       MhGruppenLabel("Brei & Wasser")
-      // Lokales Opt-in (Default aus): erst dieser Schalter blendet die
-      // beiden Erfassungs-Buttons ein – in den Server-Modi zusätzlich nur,
-      // wenn auch die Server-Option der Familie aktiv ist.
       Toggle(isOn: Binding(
-        get: { AppSettings.breiWasserAktiviert },
-        set: { AppSettings.breiWasserAktiviert = $0 })
+        get: { breiWasserSichtbar(server: mode == .demo ? nil : serverBreiWasser, lokal: lokalBreiWasser) },
+        set: { breiWasserUmschalten($0) })
       ) {
         VStack(alignment: .leading, spacing: 2) {
           Text("Brei & Wasser erfassen")
             .font(.custom(MhSchrift.medium, size: 16, relativeTo: .body))
             .foregroundStyle(Mh.textStrong)
           Text(
-            mode == .demo
-              ? "Zusätzliche Auswahl für Brei (g) und Wasser (ml)."
-              : "Zusätzliche Auswahl für Brei (g) und Wasser (ml) – erscheint "
-                + "nur, wenn der Server die Option für diese Familie anbietet."
+            mode != .demo && serverBreiWasser != nil
+              ? "Zusätzliche Auswahl für Brei (g) und Wasser (ml). Gilt für die "
+                + "ganze Familie – auch auf der Webseite und anderen Geräten."
+              : "Zusätzliche Auswahl für Brei (g) und Wasser (ml)."
           )
           .mhText(.small)
           .foregroundStyle(Mh.textSecondary)
         }
       }
       .tint(Mh.primary)
+      .disabled(breiWasserSpeichert)
       .padding(.vertical, Mh.abstand2)
+      // Ein Server ohne diese Einstellung kann Brei und Wasser trotzdem
+      // ablehnen. Das ist ein Hinweis, kein Riegel.
+      if mode != .demo && serverBreiWasser == nil && lokalBreiWasser {
+        MhHinweis(
+          "Dieser Server hat die Einstellung für deine Familie nicht gemeldet. "
+            + "Der Schalter gilt deshalb nur auf diesem Gerät; legst du Brei "
+            + "oder Wasser an, kann der Server den Eintrag ablehnen.",
+          art: .warnung
+        )
+        .padding(.top, Mh.abstand2)
+      }
+    }
+    // Beim Öffnen und nach einem Wechsel der Datenquelle frisch vom Server
+    // lesen: der Haken kann woanders umgestellt worden sein.
+    .task(id: mode) { await breiWasserLaden() }
+  }
+
+  private func breiWasserLaden() async {
+    serverBreiWasser = AppSettings.serverBreiWasser()
+    guard AppSettings.mode != .demo else { return }
+    do {
+      let neu = try await createConfiguredEntryService().getBreiWasserAktiv()
+      BreiWasserEinstellung.uebernimm(neu)
+      serverBreiWasser = neu
+    } catch {
+      // Ohne Verbindung bleibt der zuletzt gemerkte Stand stehen.
+    }
+  }
+
+  private func breiWasserUmschalten(_ neu: Bool) {
+    guard mode != .demo else {
+      lokalBreiWasser = neu
+      AppSettings.breiWasserAktiviert = neu
+      return
+    }
+    guard !breiWasserSpeichert else { return }
+    breiWasserSpeichert = true
+    Task {
+      defer { breiWasserSpeichert = false }
+      let dienst = createConfiguredEntryService()
+      do {
+        // Kennt der Server die Einstellung nicht, bleibt der Schalter eine
+        // Sache dieses Geräts.
+        if try await dienst.getBreiWasserAktiv() == nil {
+          BreiWasserEinstellung.uebernimm(nil)
+          serverBreiWasser = nil
+          lokalBreiWasser = neu
+          AppSettings.breiWasserAktiviert = neu
+        } else {
+          let stand = try await dienst.setBreiWasserAktiv(neu)
+          BreiWasserEinstellung.uebernimm(stand)
+          serverBreiWasser = stand
+        }
+      } catch {
+        meldung = "Brei & Wasser nicht geändert: \(error.localizedDescription)"
+      }
     }
   }
 
@@ -533,6 +597,14 @@ extension SettingsView {
     • GET <Basis-URL>?action=last
       Letzter Eintrag (oder leeres Objekt)
 
+    • GET <Basis-URL>?action=einstellungen
+      Einstellung der Familie: {"brei_wasser_aktiv": true|false}
+
+    • POST <Basis-URL>?action=einstellungen
+      Einstellung ändern, Body {"brei_wasser_aktiv": true} oder \
+    {"brei_wasser_aktiv": false} (ein echter Wahrheitswert). Antwort ist der neue \
+    Stand. Derselbe Wert wie der Haken auf der Webseite.
+
     • POST <Basis-URL>
       Neuen Eintrag anlegen, Body z. B.:
       {"seite": "Links", "dauer_minuten": 12}
@@ -550,8 +622,10 @@ extension SettingsView {
       Eintrag löschen
 
     Gültige Werte für "seite": Links, Rechts, Beidseitig, Flasche sowie – wenn die \
-    Server-Option "Brei & Wasser" der Familie aktiv ist (?action=heute liefert \
-    "brei_wasser_aktiv") – Brei und Wasser.
+    Einstellung "Brei & Wasser" der Familie aktiv ist (?action=einstellungen bzw. \
+    ?action=heute liefern "brei_wasser_aktiv") – Brei und Wasser. Ist sie aus, \
+    liefert der Server Brei und Wasser nirgends aus, auch nicht im Verlauf; \
+    gelöscht wird dabei nichts.
 
     Authentifizierung je nach Datenquelle:
     • Server (mTLS-API): Client-Zertifikat (client.crt + client.key), optional \
