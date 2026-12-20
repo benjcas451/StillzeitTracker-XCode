@@ -578,71 +578,151 @@ struct BackupDokument: FileDocument {
   }
 }
 
-// MARK: - Info-Texte (identisch zur Flutter-/Android-App)
+// MARK: - Info-Texte (wie in der Android-App; die Teile zur Ablage auf dem Gerät sind eigene)
 
 extension SettingsView {
   static let apiInfoText = """
-    Die App spricht eine REST-API unter der eingestellten Basis-URL an. Alle Antworten sind JSON.
+    Kurz gesagt
 
-    Endpunkte:
+    Im Modus "Lokal (SQLite)" bleibt alles auf diesem Gerät. Dann ist diese Seite nicht nötig.
+
+    In den Server-Modi speichert die App ihre Einträge auf einem eigenen Server, damit mehrere Geräte dieselben Daten sehen. Dafür braucht der Server eine kleine Schnittstelle (API), die die Aufrufe unten beantwortet. Diese Schnittstelle gehört nicht zur App, man richtet sie selbst ein.
+
+    Eigenen Server einrichten
+
+    1. Man braucht Webspace oder einen Server mit HTTPS, PHP und einer MariaDB- oder MySQL-Datenbank. Ein übliches Hosting-Paket genügt, wenn es neben GET und POST auch die Methoden PATCH und DELETE durchlässt. Die App ändert und löscht Einträge damit.
+    2. In der Datenbank die Tabelle anlegen. Der Befehl dafür steht unter "Aufbau Datenbank".
+    3. Einen Ordner anlegen, zum Beispiel https://example.org/stillzeit-tracker/api/, und dort eine Datei index.php ablegen, die die Aufrufe unten beantwortet. Diese Seite enthält alles, was ein Entwickler oder eine KI braucht, um die Datei zu schreiben.
+    4. Einen langen, zufälligen API-Key festlegen. Der Server antwortet nur, wenn die Anfrage ihn im Header "X-API-Key" mitbringt, sonst mit dem Status 401.
+    5. In der App die Datenquelle "Server (API-Key)" wählen, als API-URL den Ordner mit Schrägstrich am Ende eintragen (https://example.org/stillzeit-tracker/api/) und den Key hinterlegen. Die App hängt keinen Dateinamen an. Diese Adresse heißt unten <Basis-URL>.
+
+    Grundregeln
+
+    • Alle Antworten sind JSON in UTF-8. Zahlen stehen als Zahlen im JSON, nicht als Text in Anführungszeichen.
+    • Fehler kommen als {"error": "Text"} mit passendem HTTP-Status: 400 bei falscher Eingabe, 401 bei fehlendem oder falschem Key, 404 wenn es den Eintrag nicht gibt, 405 bei einer Methode, die der Server nicht kennt.
+    • Zeitpunkte speichert der Server in UTC. In den Antworten stehen sie als ISO 8601 mit Zeitzonen-Versatz, zum Beispiel 2026-06-10T14:30:00+02:00.
+    • "Heute" und "gestern" sind Kalendertage. Der Server der Entwickler rechnet sie in der Zeitzone Europe/Berlin.
+    • Ein Eintrag sieht in allen Antworten gleich aus:
+      {"id": 42, "create_time": "2026-06-10T14:30:00+02:00", "seite": "Flasche", "menge": 120, "einheit": "ml", "flaschen_art": "Pre", "dauer_minuten": null}
+      "seite": Links, Rechts, Beidseitig, Flasche, Brei oder Wasser, genau so geschrieben. Einträge mit einem anderen Wert blendet die App aus.
+      "menge": nur bei Flasche und Wasser (in ml) und bei Brei (in g), sonst null.
+      "einheit": "ml", "g" oder null, passend zu "seite". Fehlt das Feld, leitet die App die Einheit selbst ab.
+      "flaschen_art": Pre oder Mutter, nur bei Flasche, sonst null.
+      "dauer_minuten": Stilldauer in Minuten, nur bei Links, Rechts und Beidseitig, sonst null.
+
+    Diese Aufrufe braucht die App
 
     • GET <Basis-URL>
-      Alle Einträge: {"entries": [...]}
+      Füllt die Liste auf der Startseite.
+      Antwort: {"entries": [Eintrag, Eintrag]}
+      Der Server liefert die Einträge von heute und gestern, neueste zuerst. Ältere Einträge bleiben gespeichert und zählen im Verlauf mit.
 
     • GET <Basis-URL>?action=heute
-      Tagesstatistik: gesamt, links, rechts, beidseitig, flasche, total_ml, total_minuten \
-    sowie brei, wasser, total_g_brei, total_ml_wasser und brei_wasser_aktiv. \
-    "gesamt" zählt dabei weiterhin nur Milchmahlzeiten.
-
-    • GET <Basis-URL>?action=last
-      Letzter Eintrag (oder leeres Objekt)
-
-    • GET <Basis-URL>?action=einstellungen
-      Einstellung der Familie: {"brei_wasser_aktiv": true|false}
-
-    • POST <Basis-URL>?action=einstellungen
-      Einstellung ändern, Body {"brei_wasser_aktiv": true} oder \
-    {"brei_wasser_aktiv": false} (ein echter Wahrheitswert). Antwort ist der neue \
-    Stand. Derselbe Wert wie der Haken auf der Webseite.
+      Füllt die Zahlen unter "Heute".
+      Antwort: {"gesamt": 8, "links": 3, "rechts": 2, "beidseitig": 1, "flasche": 2, "total_ml": 240, "total_minuten": 75, "brei": 1, "wasser": 2, "total_g_brei": 90, "total_ml_wasser": 60, "brei_wasser_aktiv": true}
+      "links", "rechts", "beidseitig", "flasche", "brei" und "wasser" sind die Anzahl der Einträge heute.
+      "gesamt" zählt nur die Milchmahlzeiten (Links, Rechts, Beidseitig, Flasche). Brei und Wasser zählen dort nicht mit.
+      "total_ml" ist die Flaschenmenge heute, "total_minuten" die Stilldauer, "total_g_brei" und "total_ml_wasser" sind die Mengen an Brei und Wasser.
+      "brei_wasser_aktiv" ist der Stand der Einstellung "Brei & Wasser", siehe unten.
+      Fehlt eine Zahl, rechnet die App mit 0.
 
     • POST <Basis-URL>
-      Neuen Eintrag anlegen, Body z. B.:
+      Legt einen Eintrag an. Body je nach Art:
       {"seite": "Links", "dauer_minuten": 12}
       {"seite": "Links"}
       {"seite": "Flasche", "menge": 120, "flaschen_art": "Pre"}
-      {"seite": "Brei", "menge": 90} bzw. {"seite": "Wasser", "menge": 30}
-      Optional "create_time" als ISO 8601 mit Zeitzonen-Offset, z. B. 2026-06-10T14:30:00+02:00
+      {"seite": "Brei", "menge": 90}
+      {"seite": "Wasser", "menge": 30}
+      Dazu wahlweise "create_time" als ISO 8601 mit Zeitzonen-Versatz, zum Beispiel "2026-06-10T14:30:00+02:00". Fehlt das Feld, nimmt der Server die aktuelle Zeit.
+      Bei Flasche, Brei und Wasser ist "menge" Pflicht (0 oder mehr). "flaschen_art" und "dauer_minuten" sind freiwillig.
+      Antwort: Status 201 und der neue Eintrag.
+      Bei unbekannter Seite, fehlender Menge oder falscher Flaschenart kommt 400.
 
     • PATCH <Basis-URL>?id=42
-      Flasche ändern: {"menge": 150, "flaschen_art": "Mutter"}
-      Brei/Wasser ändern: {"menge": 120}
-      Stilldauer ändern: {"dauer_minuten": 15}
+      Ändert einen Eintrag.
+      Flasche: {"menge": 150, "flaschen_art": "Mutter"}
+      Brei oder Wasser: {"menge": 120}
+      Stilldauer: {"dauer_minuten": 15}
+      Antwort: {"success": true, "id": 42} und dazu die geänderten Felder. Die App wertet nur aus, ob der Aufruf geklappt hat.
+      Gibt es die ID nicht oder passt die Änderung nicht zur Art des Eintrags, kommt 404. "flaschen_art" bei einem Eintrag, der keine Flasche ist, ergibt 400.
+      Kann die Wear-OS-Uhr kein PATCH senden, schickt sie POST mit dem Header "X-HTTP-Method-Override: PATCH". Der Server der Entwickler behandelt das wie PATCH.
 
     • DELETE <Basis-URL>?id=42
-      Eintrag löschen
+      Löscht einen Eintrag.
+      Antwort: {"success": true}. Gibt es die ID nicht, kommt 404.
 
-    Gültige Werte für "seite": Links, Rechts, Beidseitig, Flasche sowie – wenn die \
-    Einstellung "Brei & Wasser" der Familie aktiv ist (?action=einstellungen bzw. \
-    ?action=heute liefern "brei_wasser_aktiv") – Brei und Wasser. Ist sie aus, \
-    liefert der Server Brei und Wasser nirgends aus, auch nicht im Verlauf; \
-    gelöscht wird dabei nichts.
+    • GET <Basis-URL>?action=einstellungen
+      Liest die Einstellung "Brei & Wasser" der Familie: {"brei_wasser_aktiv": true} oder {"brei_wasser_aktiv": false}. Solange nie etwas gespeichert wurde, gilt false.
 
-    Authentifizierung je nach Datenquelle:
-    • Server (mTLS-API): Client-Zertifikat (client.crt + client.key), optional \
-    zusätzlich der Header "X-API-Key: <Key>"
-    • Server (API-Key): HTTP-Header "X-API-Key: <Key>"
-    • Server (Cloudflare Access): Header "CF-Access-Client-Id: <ID>" und \
-    "CF-Access-Client-Secret: <Secret>", optional zusätzlich "X-API-Key: <Key>"
+    • POST <Basis-URL>?action=einstellungen
+      Ändert die Einstellung. Body: {"brei_wasser_aktiv": true} oder {"brei_wasser_aktiv": false}. Es muss ein echter Wahrheitswert sein, kein Text und keine Zahl, sonst kommt 400.
+      Antwort: der neue Stand, im selben Format wie beim Lesen.
 
-    Ein Eintrag hat die Felder id, create_time, seite, menge (bei Flasche/Wasser in ml, bei \
-    Brei in g), einheit ("ml", "g" oder null), flaschen_art (Pre oder Mutter, nur bei Flasche) \
-    und dauer_minuten (optionale Stilldauer in Minuten, nur bei Links/Rechts/Beidseitig). \
-    Fehler kommen als {"error": "..."} mit passendem HTTP-Statuscode.
+    • GET <Basis-URL>?action=verlauf&zeitraum=7t
+      Liefert die fertig gerechneten Diagramme für die Ansicht "Verlauf". Zeiträume: 7t, 30t, 6m, 1j. Bei einem anderen Wert kommt 400.
+      Der Aufbau der Antwort steht weiter unten. Die Antwort muss "version": 1 tragen. Fehlt dieser Aufruf auf dem Server, zeigt nur die Ansicht "Verlauf" eine Meldung statt der Diagramme, alles andere funktioniert.
+
+    Sprechen die Uhr-Apps den Server direkt an, nutzen sie dieselben Aufrufe: Liste, Anlegen und Ändern, die Apple Watch zusätzlich action=heute.
+
+    Brei & Wasser
+
+    Die Einstellung gilt für die ganze Familie und liegt auf dem Server. Die App liest sie bei jedem Laden aus action=heute und in den Einstellungen aus action=einstellungen. Der Schalter "Brei & Wasser erfassen" schreibt sie mit POST zurück.
+
+    • Eingeschaltet: Brei und Wasser sind als "seite" erlaubt und erscheinen in Liste, Tageszahlen und Verlauf.
+    • Ausgeschaltet: Der Server lehnt neue Brei- und Wasser-Einträge mit 400 ab und liefert vorhandene nirgends aus, auch nicht im Verlauf. In action=heute stehen "brei", "wasser", "total_g_brei" und "total_ml_wasser" dann auf 0. Gelöscht wird nichts. Nach dem Einschalten sind die Einträge wieder da.
+    • Ein eigener Server ohne diese Einstellung lässt "brei_wasser_aktiv" in action=heute weg und antwortet auf GET action=einstellungen mit einem leeren Objekt {}. Dann gilt der Schalter nur auf dem jeweiligen Gerät, und der Server sollte Brei und Wasser immer annehmen. Antwortet er auf action=einstellungen mit einem Fehler, lässt sich der Schalter in der App nicht umstellen.
+
+    Weitere Aufrufe des Servers
+
+    Die App nutzt sie nicht. Sie sind praktisch für andere Programme, etwa eine Haussteuerung.
+
+    • GET <Basis-URL>?action=last
+      Letzter Eintrag, aufgebaut wie oben, dazu "zeit_kurz": "14:30". Ohne Einträge: {}
+
+    • DELETE <Basis-URL>?action=last
+      Löscht den letzten Eintrag. Antwort: {"success": true} und dazu die Felder des gelöschten Eintrags samt "zeit_kurz". Ohne Einträge kommt 404.
+
+    • PATCH und DELETE mit der ID im Pfad statt als "?id=42": <Basis-URL>entries/42
+
+    • POST mit dem Header "X-HTTP-Method-Override: DELETE" wirkt wie DELETE. Das hilft Programmen, die kein DELETE senden können. Für PATCH gilt dasselbe.
+
+    Antwort von action=verlauf
+
+    Der Server rechnet alles aus, die App zeichnet nur. Beispiel, gekürzt:
+
+    {"version": 1, "app": "stillzeit", "zeitraum": "7t", "zeitzone": "Europe/Berlin",
+     "von": "2026-06-04", "bis": "2026-06-10", "buendel": "tag",
+     "achse": [{"von": "2026-06-04", "bis": "2026-06-04", "label": "Do", "lang": "Donnerstag, 04.06.2026", "teilweise": false}],
+     "zusammenfassung": [{"name": "Ø Mahlzeiten pro Tag", "wert": 8.0, "einheit": ""}],
+     "diagramme": [{"id": "mahlzeiten", "art": "balken", "titel": "Mahlzeiten pro Tag", "einheit": "", "gestapelt": true,
+       "reihen": [{"id": "brust", "name": "Brust", "farbe": "data-1", "werte": [6, 7, null]}]}]}
+
+    • "achse" hat einen Eintrag je Balken, von alt nach neu. Bei 7t und 30t ist das ein Tag, bei 6m eine Kalenderwoche (26 Wochen), bei 1j ein Monat (12 Monate). "label" ist die kurze Beschriftung, "lang" die ausgeschriebene. "teilweise" ist wahr beim Abschnitt, der noch läuft: heute, die laufende Woche oder der laufende Monat.
+    • Bei Woche und Monat stehen die Werte als Durchschnitt pro Tag.
+    • "zusammenfassung" sind die Kennzahlen über den Diagrammen.
+    • Jedes Diagramm hat "id", "art", "titel" und "einheit".
+      art "balken": "gestapelt" (wahr oder falsch) und "reihen". Jede Reihe hat "id", "name", "farbe" und "werte" mit genau so vielen Zahlen wie "achse". null bedeutet Lücke, 0 bedeutet nichts an diesem Tag.
+      art "kurve": wie Balken, als Linie gezeichnet.
+      art "kreis": "segmente" mit "id", "name", "farbe" und "wert".
+    • "farbe" ist ein Name von "data-1" bis "data-6", kein Farbwert.
+
+    Der Server der Entwickler liefert für den Stillzeit-Tracker: Balken "Mahlzeiten pro Tag" (gestapelt nach Brust, Flasche und Brei), Kurve "Stillzeit pro Tag" in Minuten, Kurve "Flasche pro Tag" in Millilitern und Kreis "Anteile" (Links, Rechts, Beidseitig, Flasche, Brei, Wasser). Die Kennzahlen heißen "Ø Mahlzeiten pro Tag", "Ø Stillzeit pro Tag" und "Ø Flasche pro Tag". Wasser zählt nicht als Mahlzeit. Die Reihe Brei erscheint nur, wenn es im Zeitraum Brei-Einträge gibt. Ist "Brei & Wasser" ausgeschaltet, fehlen Brei und Wasser überall. Die App zeichnet jedes Diagramm, das der Server schickt.
+
+    Anmeldung
+
+    • Die App sendet den Header "X-API-Key: <Key>" in allen Server-Modi mit, sobald ein Key eingetragen ist.
+    • "Server (API-Key)": Der Key ist der einzige Schutz. Unbedingt HTTPS verwenden.
+    • "Server (mTLS-API)": ein Client-Zertifikat (client.crt und client.key). Der Key ist hier ein freiwilliger Zusatz. Das Zertifikat prüft der Webserver, nicht die index.php. Der Server der Entwickler verlangt bei gültigem Zertifikat keinen Key.
+    • "Server (Cloudflare Access)": die Header "CF-Access-Client-Id: <ID>" und "CF-Access-Client-Secret: <Secret>". Cloudflare prüft sie, bevor die Anfrage den Server erreicht. Auch hier ist das Key-Feld in der App freiwillig. Der Server der Entwickler verlangt den Key aber weiterhin.
+    • Ohne gültige Anmeldung antwortet der Server mit 401 und {"error": "Unauthorized"}.
     """
 
   static let dbInfoText = """
-    Im Modus "Lokal (SQLite)" speichert die App alle Einträge in der Datenbank stillzeit_demo.db \
-    im app-privaten Speicher. Andere Apps haben keinen Zugriff, es findet keine Synchronisation statt.
+    Es gibt zwei Datenbanken, je nach Datenquelle: eine auf diesem Gerät und eine auf dem eigenen Server.
+
+    Auf diesem Gerät (Modus "Lokal (SQLite)")
+
+    Die App speichert alle Einträge in der Datei stillzeit_demo.db im Ordner der App. Dieser Ordner ist auch in der Dateien-App zu sehen. Wer die Datei dort löscht, löscht alle Einträge. Es findet keine Synchronisation statt. Die App legt die Tabelle selbst an, man muss nichts einrichten.
 
     Tabelle "entries":
 
@@ -650,8 +730,7 @@ extension SettingsView {
       INTEGER, Primärschlüssel (Auto-Increment)
 
     • create_time
-      TEXT, Zeitpunkt als ISO 8601 in UTC gespeichert (dadurch chronologisch sortierbar), \
-    Anzeige in lokaler Zeit
+      TEXT, Zeitpunkt als ISO 8601 in UTC gespeichert (dadurch chronologisch sortierbar), Anzeige in lokaler Zeit
 
     • seite
       TEXT: Links, Rechts, Beidseitig, Flasche, Brei oder Wasser
@@ -665,12 +744,42 @@ extension SettingsView {
     • dauer_minuten
       INTEGER, optionale Stilldauer in Minuten – nur bei Links/Rechts/Beidseitig gesetzt, sonst NULL
 
-    Die Server-API verwendet dasselbe Datenmodell, Einträge sind also identisch aufgebaut \
-    (id, create_time, seite, menge, flaschen_art, dauer_minuten).
+    Die Zahlen unter "Heute" rechnet die App aus diesen Einträgen. Die Liste zeigt heute und gestern. Ältere Einträge bleiben gespeichert und sind im JSON-Backup enthalten. Die Ansicht "Verlauf" zeigt in diesem Modus nur Beispieldaten, echte Diagramme rechnet ein Server. Ob Brei und Wasser angeboten werden, bestimmt hier der Schalter "Brei & Wasser erfassen" auf diesem Gerät.
+
+    Auf dem eigenen Server (Server-Modi)
+
+    Der Server braucht eine Tabelle mit denselben Feldern. Für MariaDB oder MySQL legt dieser Befehl sie an:
+
+    CREATE TABLE still_data (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      create_time DATETIME NOT NULL,
+      seite VARCHAR(16) NOT NULL,
+      menge INT NULL,
+      flaschen_art VARCHAR(16) NULL,
+      dauer_minuten INT NULL,
+      KEY idx_create_time (create_time)
+    ) CHARACTER SET utf8mb4;
+
+    • create_time: Zeitpunkt in UTC
+    • seite: Links, Rechts, Beidseitig, Flasche, Brei oder Wasser
+    • menge: nur bei Flasche und Wasser (ml) und bei Brei (g), sonst NULL
+    • flaschen_art: Pre oder Mutter, nur bei Flasche, sonst NULL
+    • dauer_minuten: Stilldauer in Minuten, nur bei Links, Rechts und Beidseitig, sonst NULL
+
+    Die Einheit (ml oder g) steht nicht in der Tabelle. Der Server leitet sie aus "seite" ab.
+
+    Wer eine ältere Tabelle ohne Flaschenart oder Dauer hat, ergänzt die Spalten so:
+
+    ALTER TABLE still_data ADD COLUMN flaschen_art VARCHAR(16) NULL AFTER menge;
+    ALTER TABLE still_data ADD COLUMN dauer_minuten INT NULL AFTER flaschen_art;
+
+    Die Einstellung "Brei & Wasser" ist ein einzelner Ja/Nein-Wert für die ganze Familie. Der Server der Entwickler legt ihn in einer kleinen Datei ab, nicht in der Datenbank. Ein eigener Server kann ihn ablegen, wo er will. Solange nichts gespeichert ist, gilt nein. Wird die Einstellung ausgeschaltet, bleiben Brei- und Wasser-Einträge in der Tabelle, der Server zeigt sie nur nicht mehr.
+
+    Welche Aufrufe der Server beantworten muss, steht unter "Aufbau API".
 
     Sicherung & Gerätewechsel
 
-    Die Einträge liegen in der SQLite-Datei im app-privaten Speicher und werden \
+    Die Einträge liegen in der SQLite-Datei im Ordner der App und werden \
     vom iCloud-Backup mitgesichert – nach einer Wiederherstellung sind sie also wieder da.
 
     Die API-Keys liegen dagegen nicht in den Einstellungen, sondern in der Keychain. \
